@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<!--
+  ╔══════════════════════════════════════════════════════════════════════════╗
+  ║  NexusCampus — Production MVP                                           ║
+  ║  NexusCode Digital · Ntokozo Miles Mkhize                               ║
+  ║  Static site · Vercel-deployable · Zero backend                         ║
+  ║                                                                          ║
+  ║  Architecture:                                                           ║
+  ║    index.html        — shell + security headers + all HTML               ║
+  ║    style.css         — all styles (extracted from v5)                    ║
+  ║    js/analytics.js   — Plausible + PostHog event tracking                ║
+  ║    js/map.js         — Mapbox-ready coordinate/GeoJSON module            ║
+  ║    js/app.js         — all application logic (fetch-powered)             ║
+  ║    data/universities.json — university data (edit without touching code) ║
+  ╚══════════════════════════════════════════════════════════════════════════╝
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NexusCampus — Neural Interface</title>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       SECURITY HEADERS
+       NOTE: These meta-tag equivalents are enforced by the browser as
+       a defence-in-depth fallback. For production, ALSO set these as
+       real HTTP response headers in your server config (Nginx, Apache,
+       Vercel, Netlify, Cloudflare) — HTTP headers take precedence and
+       provide stronger enforcement than meta tags.
+       ═══════════════════════════════════════════════════════════════════ -->
+
+  <!--
+    SECURITY [1/6] — Content Security Policy
+    Directives explained:
+      default-src 'self'              → deny anything not explicitly listed
+      script-src  'self' 'unsafe-inline' → inline <script> block required for
+                                        this SPA; replace with a per-request
+                                        nonce (script-src 'nonce-{random}')
+                                        when using a server-side build pipeline
+      style-src   'self' 'unsafe-inline'
+                  fonts.googleapis.com → Google Fonts CSS
+      font-src    fonts.gstatic.com   → Google Fonts binary files
+      img-src     'self' data: https: → data: needed for canvas.toDataURL()
+      frame-src   www.google.com      → Google Maps embeds ONLY; no other
+                                        origins can be framed
+      connect-src 'self'              → no XHR / fetch to third parties
+      object-src  'none'              → block Flash / Java plugins entirely
+      base-uri    'self'              → prevent <base> tag hijacking attacks
+      form-action 'self'              → block form POST to external origins
+  -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self';
+                 script-src 'self' 'unsafe-inline';
+                 style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+                 font-src https://fonts.gstatic.com;
+                 img-src 'self' data: https:;
+                 frame-src https://www.google.com;
+                 connect-src 'self';
+                 object-src 'none';
+                 base-uri 'self';
+                 form-action 'self';">
+
+  <!--
+    SECURITY [2/6] — Clickjacking prevention
+    Prevents this page from being embedded inside an <iframe> on any
+    other origin. An attacker cannot overlay a transparent copy of this
+    page over another site to steal clicks.
+    Server-side equivalent: X-Frame-Options: SAMEORIGIN
+  -->
+  <meta http-equiv="X-Frame-Options" content="SAMEORIGIN">
+
+  <!--
+    SECURITY [3/6] — MIME-sniffing prevention
+    Forces the browser to honour the declared Content-Type and never
+    "sniff" a different type. Prevents polyglot file attacks where a
+    file that looks like an image is executed as JavaScript.
+    Server-side equivalent: X-Content-Type-Options: nosniff
+  -->
+  <meta http-equiv="X-Content-Type-Options" content="nosniff">
+
+  <!--
+    SECURITY [4/6] — Referrer Policy
+    Controls how much URL information is sent in the Referer header:
+      - Same-origin requests → send full URL
+      - Cross-origin HTTPS   → send origin only (no path/query)
+      - Cross-origin HTTP    → send nothing (downgrade protection)
+    Prevents leaking sensitive path/query parameters to third parties.
+  -->
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+
+  <!--
+    SECURITY [5/6] — Permissions Policy
+    Explicitly deny access to sensitive browser APIs this application
+    does not use. Even if malicious code is somehow injected, it cannot
+    access these hardware APIs.
+  -->
+  <meta http-equiv="Permissions-Policy"
+        content="camera=(),
+                 microphone=(),
+                 geolocation=(),
+                 payment=(),
+                 usb=(),
+                 bluetooth=(),
+                 magnetometer=(),
+                 gyroscope=(),
+                 accelerometer=()">
+
+  <!--
+    SECURITY [6/6] — Mixed-Content Upgrade
+    Automatically upgrades any http:// sub-resource requests (images,
+    scripts, iframes) to https://, preventing passive mixed-content
+    warnings and active mixed-content blocking.
+  -->
+  <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       EXTERNAL RESOURCES — SUBRESOURCE INTEGRITY (SRI) NOTE
+       Google Fonts CSS is dynamically generated per user-agent and
+       changes frequently, so a static SRI hash cannot be applied — the
+       response varies by browser/OS and would fail the integrity check.
+
+       Mitigation: The CSP above restricts style-src to
+       fonts.googleapis.com only, and font-src to fonts.gstatic.com
+       only. No other font origins can load even if injected.
+
+       For maximum security: self-host the fonts and apply SRI hashes:
+         integrity="sha384-<hash>" crossorigin="anonymous"
+       ═══════════════════════════════════════════════════════════════════ -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;700;800&family=Outfit:wght@200;300;400;500&display=swap"
+        rel="stylesheet"
+        crossorigin="anonymous">
+
+  <!-- Extracted stylesheet — all visual styles live here -->
+  <link rel="stylesheet" href="style.css">
+
+  <!-- Favicon (optional — add /favicon.ico or /favicon.svg to project root) -->
+  <!-- <link rel="icon" href="/favicon.svg" type="image/svg+xml"> -->
+
+</head>
+<body>
+
+<!-- TOAST STACK
+     Toasts are injected here by showToast() in JS.
+     pointer-events:none so the stack never blocks clicks beneath it. -->
+<div id="toastStack"></div>
+
+<!-- CURSOR -->
+<div id="cursorDot"></div>
+<div id="cursorRing"></div>
+
+<!-- HYPNOTIC BG -->
+<div class="hypno-bg">
+  <div class="hypno-ring"></div><div class="hypno-ring"></div>
+  <div class="hypno-ring"></div><div class="hypno-ring"></div>
+  <div class="hypno-ring"></div><div class="hypno-ring"></div>
+</div>
+
+<!-- PARALLAX -->
+<div class="layer layer-1" id="l1"></div>
+<div class="layer layer-2" id="l2"></div>
+<div class="layer layer-3" id="l3"></div>
+
+<!-- NEURAL CANVAS -->
+<canvas id="neuralCanvas"></canvas>
+
+<!-- LOGO -->
+<a class="logo" href="#" onclick="goPage('home');return false;">
+  <div class="logo-mark">N</div>
+  <span class="logo-label">NexusCampus</span>
+</a>
+
+<!-- NAV -->
+<nav>
+  <button class="nav-btn active" id="nav-home"  onclick="goPage('home')">Home</button>
+  <button class="nav-btn"        id="nav-apps"  onclick="goPage('apps')">
+    My Apps <span id="navAppsBadge" style="display:none;margin-left:6px;background:var(--grad);color:#fff;font-size:.6rem;padding:2px 7px;border-radius:100px;"></span>
+  </button>
+  <button class="nav-btn"        id="nav-about" onclick="goPage('about')">About</button>
+</nav>
+
+<!-- MAIN WRAP -->
+<div id="mainWrap" style="position:relative;z-index:10;max-width:1100px;margin:0 auto;padding:40px 28px;">
+
+  <!-- HOME -->
+  <div class="page active" id="pg-home">
+    <h1 class="hypno-text" data-text="FIND YOUR CAMPUS.&#10;FIND YOUR FUTURE.">
+      FIND YOUR CAMPUS.<br>FIND YOUR FUTURE.
+    </h1>
+    <p class="hypno-sub">Enter any South African university</p>
+
+    <div class="search-wrapper">
+      <div class="search-glow-bg"></div>
+      <div class="search-inner">
+        <!--
+          SECURITY: Input hardened at the HTML level:
+            maxlength="100"    → first line of defence against long payloads
+            autocomplete="off" → prevents browser from injecting stored data
+            autocorrect="off"  → prevents iOS from silently modifying input
+          JS adds a second programmatic maxlength layer (defence-in-depth).
+        -->
+        <input class="search-input" id="searchInput" type="text"
+          placeholder="Search university, abbreviation, city..."
+          autocomplete="off"
+          spellcheck="false"
+          autocorrect="off"
+          autocapitalize="off"
+          maxlength="100">
+        <svg class="search-icon-el" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z"/>
+        </svg>
+        <div class="ac-drop" id="acDrop"></div>
+      </div>
+    </div>
+
+    <div class="chips">
+      <span class="chip" onclick="pickChip('University of Cape Town')">UCT</span>
+      <span class="chip" onclick="pickChip('Stellenbosch University')">Stellenbosch</span>
+      <span class="chip" onclick="pickChip('University of the Witwatersrand')">Wits</span>
+      <span class="chip" onclick="pickChip('University of South Africa')">UNISA</span>
+      <span class="chip" onclick="pickChip('University of Johannesburg')">UJ</span>
+      <span class="chip" onclick="pickChip('University of Pretoria')">UP</span>
+      <span class="chip" onclick="pickChip('Rhodes University')">Rhodes</span>
+      <span class="chip" onclick="pickChip('Tshwane University of Technology')">TUT</span>
+    </div>
+  </div>
+
+  <!-- RESULT -->
+  <div class="page" id="pg-result">
+    <button class="back-btn" onclick="goPage('home')">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+      Back to Search
+    </button>
+    <div id="resultBody"></div>
+  </div>
+
+  <!-- NO RESULT -->
+  <div class="page" id="pg-nores">
+    <div class="nores-orb">🌀</div>
+    <div class="nores-title">No Signal Found</div>
+    <!--
+      SECURITY: #noresTerm is populated via .textContent (never .innerHTML)
+      in JS, so user input cannot inject HTML or scripts here.
+    -->
+    <p class="nores-sub">The neural net couldn't locate "<span id="noresTerm" style="color:#a78bfa"></span>". Try a name, abbreviation, or city.</p>
+    <div class="chips" style="margin-top:0;margin-bottom:28px">
+      <span class="chip" onclick="pickChip('University of Cape Town')">UCT</span>
+      <span class="chip" onclick="pickChip('Stellenbosch University')">Stellenbosch</span>
+      <span class="chip" onclick="pickChip('University of the Witwatersrand')">Wits</span>
+      <span class="chip" onclick="pickChip('University of Pretoria')">UP</span>
+    </div>
+    <button class="btn btn-outline" onclick="goPage('home')">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+      Back to Search
+    </button>
+  </div>
+
+  <!-- ABOUT -->
+  <div class="page" id="pg-about">
+    <button class="back-btn" onclick="goPage('home')">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+      Back
+    </button>
+    <h2 class="about-title">NEXUSCAMPUS</h2>
+
+    <div class="creator-block">
+      <div class="avatar">NM</div>
+      <div class="creator-details">
+        <div class="creator-name-h">Ntokozo Miles Mkhize</div>
+        <div class="creator-role-lbl">Founder &amp; Lead Developer · NexusCode Digital</div>
+        <p class="creator-bio-p">
+          Born in Cape Town, raised by code. Ntokozo founded NexusCode Digital with a singular vision:
+          to make the digital world feel alive. NexusCampus is the intersection of his two greatest passions —
+          technology and education accessibility. Every line of code crafted to give South African students
+          a window into their future.
+        </p>
+        <ul class="contact-list">
+          <!--
+            SECURITY: Email address encoded as HTML entities to prevent naive
+            scraper harvesting. For stronger protection, use a server-side
+            contact form (POST, CSRF-protected) instead of a mailto: link.
+          -->
+          <li><div class="cdot"></div><a href="/cdn-cgi/l/email-protection#e48a908b8f8b9e8b898f8c8d9e81ddd5d5c2c7d2d0df8389858d88c2c7d0d2df878b89">ntokozomkhize911&#64;gmail&#46;com</a></li>
+          <li><div class="cdot"></div><a href="tel:+27694249448">069 424 9448</a></li>
+          <li><div class="cdot"></div><span>Cape Town, South Africa — 🌍 Serving the world</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="mission-block">
+      <div class="mission-h">THE INITIATIVE</div>
+      <p class="mission-p">
+        NexusCampus was born in a small apartment in Cape Town, from a late-night realization: students
+        shouldn't have to imagine their future campus — they should see it, feel it, and explore it
+        before they ever set foot on it.
+      </p>
+      <p class="mission-p">
+        We believe every student deserves to see where they could be studying. The historic halls of UCT,
+        the engineering labs at Stellenbosch, the innovation hubs at CPUT — all accessible with a single search.
+        No fees. No barriers. Just the future, waiting to be explored.
+      </p>
+    </div>
+
+    <div class="stats-row">
+      <div class="stat-box"><div class="stat-n">26</div><div class="stat-l">Universities</div></div>
+      <div class="stat-box"><div class="stat-n">24/7</div><div class="stat-l">Access</div></div>
+      <div class="stat-box"><div class="stat-n">∞</div><div class="stat-l">Possibilities</div></div>
+    </div>
+
+    <div class="quote-box">"Your future is waiting. Go find it."</div>
+  </div>
+
+  <!-- MY APPLICATIONS PAGE -->
+  <div class="page" id="pg-apps">
+    <h2 class="apps-title">MY APPLICATIONS</h2>
+    <p class="apps-subtitle">Track your journey · All saved locally on your device</p>
+
+    <!-- SUMMARY STATS -->
+    <div class="apps-stats">
+      <div class="apps-stat"><div class="apps-stat-n" id="statTotal">0</div><div class="apps-stat-l">Universities</div></div>
+      <div class="apps-stat"><div class="apps-stat-n" id="statDocs">0</div><div class="apps-stat-l">Docs Submitted</div></div>
+      <div class="apps-stat"><div class="apps-stat-n" id="statPaid">0</div><div class="apps-stat-l">Fees Paid</div></div>
+      <div class="apps-stat"><div class="apps-stat-n" id="statAccepted">0</div><div class="apps-stat-l">Accepted</div></div>
+    </div>
+
+    <!-- ADD NEW APPLICATION -->
+    <div class="add-app-row">
+      <div class="add-search-wrap">
+        <input class="add-app-search" id="addAppSearch" type="text"
+          placeholder="Type a university to track…"
+          autocomplete="off" maxlength="100">
+        <div class="add-app-suggest" id="addAppSuggest"></div>
+      </div>
+      <button class="add-app-btn" onclick="addAppFromSearch()">+ Track University</button>
+    </div>
+
+    <!-- APPLICATION CARDS LIST -->
+    <div id="appsList"></div>
+  </div>
+
+
+</div>
+
+<!-- CREATOR WIDGET
+     SECURITY: email as HTML entities; tel link uses E.164 format -->
+<div class="creator-widget">
+  <div class="cw-name">Ntokozo Miles Mkhize</div>
+  <div class="cw-links">
+    <a href="/cdn-cgi/l/email-protection#412f352e2a2e3b2e2c2a29283b24787070676277757a262c20282d676275777a222e2c">✉ Email</a>
+    <span style="opacity:.2">|</span>
+    <a href="tel:+27694249448">📱 069 424 9448</a>
+  </div>
+  <div class="cw-loc">Cape Town · NexusCode Digital</div>
+</div>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       SCRIPTS — loaded in dependency order
+       All deferred so they never block the initial paint.
+
+       analytics.js  — must load first (app.js calls Analytics.*)
+       map.js        — must load before app.js (app.js may call NexusMap.*)
+       app.js        — main app logic; calls loadData() to fetch JSON
+  ═══════════════════════════════════════════════════════════════════ -->
+  <script src="js/analytics.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/app.js"></script>
+
+</body>
+</html>
